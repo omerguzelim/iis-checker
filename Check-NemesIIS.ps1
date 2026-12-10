@@ -45,6 +45,29 @@ param(
     [string]$ReportPath
 )
 
+# ---------------------------------------------------------------- OTOMATIK YONETICI YUKSELTME
+# Yerelde yonetici degilse kendini UAC ile yonetici olarak yeniden baslatir.
+# Uzak oturumda (Invoke-Command) calismaz/gerekmez; o durumda atlanir.
+$currentIsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+                   [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $currentIsAdmin -and -not $PSSenderInfo) {
+    if (-not $PSCommandPath) {
+        Write-Host 'Yonetici yetkisi gerekli. Betigi dosya olarak calistirin (.\Check-NemesIIS.ps1).' -ForegroundColor Yellow
+        return
+    }
+    $argList = @('-NoProfile', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath),
+                 '-Since', $Since.ToString('yyyy-MM-dd'),
+                 '-FileSince', $FileSince.ToString('yyyy-MM-dd'))
+    if ($ReportPath) { $argList += @('-ReportPath', ('"{0}"' -f $ReportPath)) }
+    Write-Host 'Yonetici yetkisi yok - UAC ile yonetici olarak yeniden baslatiliyor...' -ForegroundColor Yellow
+    try {
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -ErrorAction Stop
+    } catch {
+        Write-Host 'Yukseltme iptal edildi veya basarisiz oldu. Betik calistirilmadi.' -ForegroundColor Red
+    }
+    return
+}
+
 $ErrorActionPreference = 'SilentlyContinue'
 $detail = New-Object System.Collections.Generic.List[string]
 function Out-Line {
@@ -177,7 +200,7 @@ if ($iis) {
     $logFiles += @(Get-ChildItem -Path "$env:windir\System32\LogFiles\HTTPERR" -Filter *.log | Where-Object { $_.LastWriteTime -ge $Since })
     $logFiles = @($logFiles | Where-Object { $_ } | Sort-Object FullName -Unique)
 
-    $pattern = '%E2%80%9[CD]|%E2%80%A[89]|\u201C|\u201D|\u2028|\u2029|\((S|X)\(|WinSxS|aspnet_webadmin|/\.{3,}|Shared\+Sub\+New|ExternalSource'
+    $pattern = '%E2%80%9[CD]|%E2%80%A[89]|\u201C|\u201D|\u2028|\u2029|\((S|X)\(|WinSxS|aspnet_webadmin|/\.{3}/|Shared\+Sub\+New|ExternalSource'
     if ($logFiles.Count -gt 0) {
         $hits = @($logFiles | Select-String -Pattern $pattern)
         $long = @($logFiles | Select-String -Pattern '.{2000,}')
